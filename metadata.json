@@ -1,0 +1,6 @@
+{
+  "name": "MX Player",
+  "description": "Full featured MX Player clone with gesture controls, multi-audio & subtitles, hardware decoders, private vault, network streaming, and audio equalizer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
