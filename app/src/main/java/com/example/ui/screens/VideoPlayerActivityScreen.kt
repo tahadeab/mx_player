@@ -5,11 +5,30 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +78,7 @@ fun VideoPlayerActivityScreen(
     onToggleDecoder: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onSpeedSelected: (Float) -> Unit,
+    onOpenSpeedSheet: () -> Unit = {},
     onVolumeChanged: (Int) -> Unit,
     onBrightnessChanged: (Float) -> Unit,
     onToggleLock: () -> Unit,
@@ -79,6 +99,15 @@ fun VideoPlayerActivityScreen(
     var hudSeekTargetTimeText by remember { mutableStateOf<String?>(null) }
     var doubleTapRewind by remember { mutableStateOf(false) }
     var doubleTapForward by remember { mutableStateOf(false) }
+    var resumedBannerText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (currentPositionMs > 1000L) {
+            resumedBannerText = "Resumed from ${formatTime(currentPositionMs)}"
+            delay(3500)
+            resumedBannerText = null
+        }
+    }
 
     // ExoPlayer Setup
     val exoPlayer = remember {
@@ -123,6 +152,10 @@ fun VideoPlayerActivityScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            val finalPos = exoPlayer.currentPosition
+            if (finalPos > 0L) {
+                onSeek(finalPos)
+            }
             exoPlayer.release()
         }
     }
@@ -140,7 +173,13 @@ fun VideoPlayerActivityScreen(
             .fillMaxSize()
             .background(Color.Black)
             .testTag("full_video_player_container")
-            .pointerInput(Unit) {
+            .pointerInput(isScreenLocked) {
+                if (isScreenLocked) {
+                    detectTapGestures(
+                        onTap = { isOverlayVisible = !isOverlayVisible }
+                    )
+                    return@pointerInput
+                }
                 detectTapGestures(
                     onTap = {
                         isOverlayVisible = !isOverlayVisible
@@ -149,60 +188,83 @@ fun VideoPlayerActivityScreen(
                         val screenWidth = size.width
                         if (offset.x < screenWidth / 2) {
                             // Double tap Left: Rewind 10s
-                            onSeekByOffset(-10000L)
-                            exoPlayer.seekTo((exoPlayer.currentPosition - 10000L).coerceAtLeast(0L))
+                            val target = (exoPlayer.currentPosition - 10000L).coerceAtLeast(0L)
+                            onSeek(target)
+                            exoPlayer.seekTo(target)
                             doubleTapRewind = true
                         } else {
                             // Double tap Right: Forward 10s
-                            onSeekByOffset(10000L)
-                            exoPlayer.seekTo((exoPlayer.currentPosition + 10000L).coerceAtMost(durationMs))
+                            val target = (exoPlayer.currentPosition + 10000L).coerceAtMost(durationMs)
+                            onSeek(target)
+                            exoPlayer.seekTo(target)
                             doubleTapForward = true
                         }
                     }
                 )
             }
-            .pointerInput(Unit) {
+            .pointerInput(isScreenLocked, brightnessPercent, volumePercent) {
+                if (isScreenLocked) return@pointerInput
+
                 var initialX = 0f
                 var initialY = 0f
-                var dragType = 0 // 1: Brightness (Left), 2: Volume (Right), 3: Horizontal Seek
+                var dragStartPosMs = 0L
+                var dragStartBrightness = 0f
+                var dragStartVolume = 0
+                var accumulatedDx = 0f
+                var accumulatedDy = 0f
+                var dragType = 0 // 0: Undetermined, 1: Brightness (Left), 2: Volume (Right), 3: Horizontal Seek
 
                 detectDragGestures(
                     onDragStart = { offset ->
                         initialX = offset.x
                         initialY = offset.y
+                        dragStartPosMs = exoPlayer.currentPosition
+                        dragStartBrightness = brightnessPercent
+                        dragStartVolume = volumePercent
+                        accumulatedDx = 0f
+                        accumulatedDy = 0f
                         dragType = 0
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val screenWidth = size.width
+                        accumulatedDx += dragAmount.x
+                        accumulatedDy += dragAmount.y
 
                         if (dragType == 0) {
-                            if (kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y)) {
-                                dragType = 3 // Seek
-                            } else if (initialX < screenWidth / 2) {
-                                dragType = 1 // Brightness
-                            } else {
-                                dragType = 2 // Volume
+                            val absX = kotlin.math.abs(accumulatedDx)
+                            val absY = kotlin.math.abs(accumulatedDy)
+                            if (absX > 16f || absY > 16f) {
+                                if (absX > absY) {
+                                    dragType = 3 // Horizontal Seek
+                                } else if (initialX < screenWidth / 2) {
+                                    dragType = 1 // Brightness (Left half)
+                                } else {
+                                    dragType = 2 // Volume (Right half)
+                                }
                             }
                         }
 
                         when (dragType) {
                             1 -> {
-                                val delta = -dragAmount.y / 500f
-                                val newB = (brightnessPercent + delta).coerceIn(0f, 1f)
+                                // Brightness: Vertical swipe on left side
+                                val delta = -accumulatedDy / 350f
+                                val newB = (dragStartBrightness + delta).coerceIn(0f, 1f)
                                 onBrightnessChanged(newB)
                                 hudBrightness = newB
                             }
                             2 -> {
-                                val delta = (-dragAmount.y / 5f).toInt()
-                                val newV = (volumePercent + delta).coerceIn(0, 200)
+                                // Volume: Vertical swipe on right side
+                                val deltaVol = (-accumulatedDy / 3f).toInt()
+                                val newV = (dragStartVolume + deltaVol).coerceIn(0, 200)
                                 onVolumeChanged(newV)
                                 hudVolume = newV
                             }
                             3 -> {
-                                val offsetMs = (dragAmount.x * 200L).toLong()
-                                val target = (realPosMs + offsetMs).coerceIn(0L, durationMs)
-                                val diffSecs = (offsetMs / 1000).toInt()
+                                // Horizontal Seek
+                                val offsetMs = (accumulatedDx * 120L).toLong()
+                                val target = (dragStartPosMs + offsetMs).coerceIn(0L, durationMs)
+                                val diffSecs = ((target - dragStartPosMs) / 1000).toInt()
                                 hudSeekDiffText = if (diffSecs >= 0) "+${diffSecs}s" else "${diffSecs}s"
                                 hudSeekTargetTimeText = "[ ${formatTime(target)} / ${formatTime(durationMs)} ]"
                                 onSeek(target)
@@ -211,6 +273,12 @@ fun VideoPlayerActivityScreen(
                         }
                     },
                     onDragEnd = {
+                        hudBrightness = null
+                        hudVolume = null
+                        hudSeekDiffText = null
+                        hudSeekTargetTimeText = null
+                    },
+                    onDragCancel = {
                         hudBrightness = null
                         hudVolume = null
                         hudSeekDiffText = null
@@ -251,6 +319,43 @@ fun VideoPlayerActivityScreen(
             doubleTapForward = doubleTapForward
         )
 
+        // Resumed Playback Notification Banner
+        AnimatedVisibility(
+            visible = resumedBannerText != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 70.dp)
+        ) {
+            resumedBannerText?.let { text ->
+                Surface(
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayCircle,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = text,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
         // Reset double tap animations after 600ms
         LaunchedEffect(doubleTapRewind, doubleTapForward) {
             if (doubleTapRewind || doubleTapForward) {
@@ -284,6 +389,7 @@ fun VideoPlayerActivityScreen(
             onToggleDecoder = onToggleDecoder,
             onCycleAspectRatio = onCycleAspectRatio,
             onSpeedSelected = onSpeedSelected,
+            onOpenSpeedSheet = onOpenSpeedSheet,
             onToggleLock = onToggleLock,
             onOpenAudioSubSheet = onOpenAudioSubSheet,
             onOpenEqualizer = onOpenEqualizer,

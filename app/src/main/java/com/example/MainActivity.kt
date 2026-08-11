@@ -24,6 +24,7 @@ import com.example.data.db.MediaItemEntity
 import com.example.data.model.DecoderType
 import com.example.ui.components.AudioSubtitleSelectorSheet
 import com.example.ui.components.EqualizerSheet
+import com.example.ui.components.PlaybackSpeedSheet
 import com.example.ui.components.MXBottomNav
 import com.example.ui.components.MXNavTab
 import com.example.ui.components.MXTopBar
@@ -90,6 +91,7 @@ fun MXPlayerApp(viewModel: MXPlayerViewModel) {
     val showInfoModal by viewModel.showInfoModal.collectAsState()
     val showNetworkStreamDialog by viewModel.showNetworkStreamDialog.collectAsState()
     val showEqualizerSheet by viewModel.showEqualizerSheet.collectAsState()
+    val showPlaybackSpeedSheet by viewModel.showPlaybackSpeedSheet.collectAsState()
     val showAudioSubSheet by viewModel.showAudioSubSheet.collectAsState()
     val showVaultPinDialog by viewModel.showVaultPinDialog.collectAsState()
     val showTrimmerDialog by viewModel.showTrimmerDialog.collectAsState()
@@ -124,6 +126,7 @@ fun MXPlayerApp(viewModel: MXPlayerViewModel) {
             },
             onCycleAspectRatio = { viewModel.cycleAspectRatio() },
             onSpeedSelected = { viewModel.setPlaybackSpeed(it) },
+            onOpenSpeedSheet = { viewModel.openPlaybackSpeedSheet() },
             onVolumeChanged = { viewModel.setVolume(it) },
             onBrightnessChanged = { viewModel.setBrightness(it) },
             onToggleLock = { viewModel.toggleScreenLock() },
@@ -281,6 +284,14 @@ fun MXPlayerApp(viewModel: MXPlayerViewModel) {
         )
     }
 
+    if (showPlaybackSpeedSheet) {
+        PlaybackSpeedSheet(
+            currentSpeed = speed,
+            onSpeedSelected = { viewModel.setPlaybackSpeed(it) },
+            onDismiss = { viewModel.closePlaybackSpeedSheet() }
+        )
+    }
+
     if (showAudioSubSheet) {
         AudioSubtitleSelectorSheet(
             availableSubtitles = availableSubtitles,
@@ -290,6 +301,7 @@ fun MXPlayerApp(viewModel: MXPlayerViewModel) {
             selectedAudioTrack = selectedAudio,
             volumePercent = volumePercent,
             onSelectSubtitle = { viewModel.selectSubtitle(it) },
+            onLoadLocalSrt = { name, content -> viewModel.loadLocalSrtFile(name, content) },
             onAdjustSubtitleDelay = { viewModel.adjustSubtitleDelay(it) },
             onSelectAudioTrack = { viewModel.selectAudioTrack(it) },
             onVolumeChange = { viewModel.setVolume(it) },

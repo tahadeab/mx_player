@@ -83,6 +83,7 @@ fun VideoPlayerOverlay(
     onToggleDecoder: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onSpeedSelected: (Float) -> Unit,
+    onOpenSpeedSheet: () -> Unit = {},
     onToggleLock: () -> Unit,
     onOpenAudioSubSheet: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -181,8 +182,13 @@ fun VideoPlayerOverlay(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Subtitle & Multi-Audio Selector
-                IconButton(onClick = onOpenAudioSubSheet, modifier = Modifier.testTag("subtitles_audios_button")) {
+                // Audio Track Stream Switcher
+                IconButton(onClick = onOpenAudioSubSheet, modifier = Modifier.testTag("audio_track_button")) {
+                    Icon(Icons.Default.AudioFile, contentDescription = "Audio Streams", tint = Color.White)
+                }
+
+                // Subtitle Selector
+                IconButton(onClick = onOpenAudioSubSheet, modifier = Modifier.testTag("subtitles_button")) {
                     Icon(Icons.Default.ClosedCaption, contentDescription = "Subtitles", tint = Color.White)
                 }
 
@@ -192,27 +198,21 @@ fun VideoPlayerOverlay(
 
                 // Playback Speed Selector
                 Box {
-                    IconButton(onClick = { showSpeedMenu = true }, modifier = Modifier.testTag("speed_selector_button")) {
-                        Icon(Icons.Default.Speed, contentDescription = "Speed", tint = Color.White)
-                    }
-                    DropdownMenu(
-                        expanded = showSpeedMenu,
-                        onDismissRequest = { showSpeedMenu = false }
+                    IconButton(
+                        onClick = { onOpenSpeedSheet() },
+                        modifier = Modifier.testTag("speed_selector_button")
                     ) {
-                        listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f).forEach { speed ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "${speed}x" + if (speed == 1.0f) " (Normal)" else "",
-                                        fontWeight = if (playbackSpeed == speed) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (playbackSpeed == speed) MXBluePrimary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                onClick = {
-                                    onSpeedSelected(speed)
-                                    showSpeedMenu = false
-                                }
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Speed, contentDescription = "Speed", tint = Color.White)
+                            if (playbackSpeed != 1.0f) {
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = "${playbackSpeed}x",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MXCyanAccent
+                                )
+                            }
                         }
                     }
                 }
